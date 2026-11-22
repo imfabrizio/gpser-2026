@@ -1169,9 +1169,15 @@ async function tLibreria() {
         <option value="openai" ${(st.personali || []).includes('openai') ? '' : 'disabled'}>ChatGPT ${(st.personali || []).includes('openai') ? '(tua chiave)' : '— serve la tua chiave'}</option></select>
       <details style="margin-top:8px"><summary>Usa una mia chiave personale</summary><div class="riga"><div><label>Servizio</label><select id="k_p"><option value="gemini">Gemini</option><option value="anthropic">Claude</option><option value="openai">ChatGPT</option></select></div>
         <div style="flex:3"><label>Chiave</label><input id="k_k" type="password" autocomplete="off" placeholder="incolla qui la chiave: resta cifrata sul sito"></div><div class="stretto"><button class="s" id="k_ok">Salva chiave</button></div></div></details>
+      <label>Modello</label><select id="ai_m"><option value="">Predefinito</option></select><p class="nota" id="ai_mn"></p>
       <p><button class="b" id="ai_ok">Genera bozza</button> <button class="s" data-chiudi>Annulla</button></p>`);
+    const caricaModelli = async () => { const pv = $('#ai_p').value, m = $('#ai_m'); m.innerHTML = '<option value="">Predefinito</option>'; $('#ai_mn').textContent = '';
+      if (pv !== 'gemini' && !(st.personali || []).includes(pv)) return;
+      try { const r = await api('/ai/modelli/' + pv); m.innerHTML = r.modelli.map((x) => `<option value="${esc(x.id)}" ${x.id === r.scelto ? 'selected' : ''}>${esc(x.nome)}${x.id === r.predefinito ? ' (predefinito)' : ''}</option>`).join(''); if (!r.dalla_chiave) $('#ai_mn').textContent = 'Elenco di riserva: la chiave non ha restituito i modelli.'; }
+      catch (e) { $('#ai_mn').textContent = e.message; $('#ai_mn').style.color = '#C62828'; } };
+    $('#ai_p').onchange = caricaModelli; caricaModelli();
     $('#k_ok').onclick = async () => { try { await api('/me/chiavi-ai', { method: 'PUT', body: { provider: $('#k_p').value, chiave: $('#k_k').value } }); flash('Chiave salvata'); chiudi(); $('#ai').click(); } catch (e) { flash(e.message, false); } };
-    $('#ai_ok').onclick = () => { const a = $('#ai_a').value.trim(); if (a.length < 3) return flash('Scrivi l\'argomento', false); const body = { argomento: a, indicazioni: $('#ai_i').value, provider: $('#ai_p').value };
+    $('#ai_ok').onclick = () => { const a = $('#ai_a').value.trim(); if (a.length < 3) return flash('Scrivi l\'argomento', false); const body = { argomento: a, indicazioni: $('#ai_i').value, provider: $('#ai_p').value, modello: $('#ai_m').value || undefined };
       $('#ai_ok').disabled = true; $('#ai_ok').textContent = 'Sto generando…';
       api('/libreria/genera', { body }).then(() => { chiudi(); render(); flash('Bozza creata: controllala e pubblicala'); }).catch((e) => { flash(e.message, false); $('#ai_ok').disabled = false; $('#ai_ok').textContent = 'Genera bozza'; }); }; };
   if ($('#vp')) $('#vp').onclick = () => vai('punteggi');

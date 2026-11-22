@@ -3753,3 +3753,8 @@ create table if not exists delega_corso (
 );
 create index if not exists delega_corso_stato_idx on delega_corso (stato, regione);
 insert into schema_migrazioni (nome) values ('069-ambito-sul-tipo-di-corso.sql') on conflict do nothing;
+
+-- 070-modello-ai
+-- Chiavi AI personali: modello scelto dall'utente per ciascun servizio (vuoto = modello predefinito del sito)
+alter table utente_chiave_ai add column if not exists modello text;
+insert into schema_migrazioni (nome) values ('070-modello-ai.sql') on conflict do nothing;

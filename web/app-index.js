@@ -236,12 +236,21 @@ async function vistaSicurezza() {
     ${ai ? `<div class="card"><h2>Chiavi AI personali</h2><p><small>Per generare schede con la tua chiave (Claude, ChatGPT o Gemini). Restano cifrate sul sito e non si possono rivedere: per cambiarle, salvane una nuova. ${ai.predefinito ? 'Se non ne metti, si usa Gemini del sito.' : ''}</small></p>
       <p>${['gemini', 'anthropic', 'openai'].map((k) => `<span class="tag ${ai.personali.includes(k) ? 'ok' : ''}">${{ gemini: 'Gemini', anthropic: 'Claude', openai: 'ChatGPT' }[k]}: ${ai.personali.includes(k) ? 'salvata <a href="#" class="kdel" data-p="${k}">togli</a>' : 'nessuna'}</span>`).join(' ')}</p>
       <label>Servizio</label><select id="k_p"><option value="gemini">Gemini</option><option value="anthropic">Claude</option><option value="openai">ChatGPT</option></select><label>Chiave</label><input id="k_k" type="password" autocomplete="off">
-      <button class="btn" id="k_ok">Salva chiave</button><p id="kmsg" class="err"></p></div>` : ''}
+      <button class="btn" id="k_ok">Salva chiave</button>
+      <label style="margin-top:12px">Modello</label><select id="k_m"><option value="">Predefinito</option></select>
+      <p><button class="btn sec" id="k_ver">Verifica la chiave e carica i modelli</button> <button class="btn sec" id="k_sm">Usa questo modello</button></p>
+      <p><small>Modelli in uso: ${['gemini', 'anthropic', 'openai'].filter((k) => ai.personali.includes(k)).map((k) => `${{ gemini: 'Gemini', anthropic: 'Claude', openai: 'ChatGPT' }[k]} → ${esc((ai.modelli || {})[k] || 'predefinito')}`).join(' · ') || 'nessuna chiave personale'}</small></p><p id="kmsg" class="err"></p></div>` : ''}
     <div class="card"><strong>Accesso con provider esterni</strong><p>${st.identita.length ? 'Collegato a: ' + st.identita.map(esc).join(', ') : 'Nessun provider collegato. Si collega al primo accesso con Google o Microsoft, se la tua email è quella registrata.'}</p></div>
     ${obbl ? '' : '<a class="btn sec" href="#">Home</a>'}`;
   if ($('#widget-ed')) Widget.editor($('#widget-ed'), (pref) => { me.preferenze = pref; });
   $('#pwok').onclick = async () => { try { const r = await api('/me/password', { body: { attuale: $('#pw0').value, nuova: $('#pw1').value } }); if (r.token) { token = r.token; localStorage.setItem('token', token); }   /* le altre sessioni decadono: questa continua con il token nuovo */ $('#pw0').value = $('#pw1').value = ''; $('#pwmsg').className = 'ok'; $('#pwmsg').textContent = 'Password cambiata. Gli altri dispositivi dovranno accedere di nuovo.'; } catch (e) { $('#pwmsg').className = 'err'; $('#pwmsg').textContent = e.message; } };
-  if ($('#k_ok')) $('#k_ok').onclick = async () => { try { await api('/me/chiavi-ai', { method: 'PUT', body: { provider: $('#k_p').value, chiave: $('#k_k').value } }); vistaSicurezza(); } catch (e) { $('#kmsg').textContent = e.message; } };
+  if ($('#k_ok')) $('#k_ok').onclick = async () => { try { await api('/me/chiavi-ai', { method: 'PUT', body: { provider: $('#k_p').value, chiave: $('#k_k').value, modello: $('#k_m').value || undefined } }); vistaSicurezza(); } catch (e) { $('#kmsg').textContent = e.message; } };
+  if ($('#k_ver')) {
+    $('#k_ver').onclick = async () => { const pv = $('#k_p').value; $('#kmsg').className = 'err'; $('#kmsg').textContent = 'Controllo la chiave…';
+      try { const r = await api('/ai/modelli/' + pv); $('#k_m').innerHTML = r.modelli.map((x) => `<option value="${esc(x.id)}" ${x.id === r.scelto ? 'selected' : ''}>${esc(x.nome)}${x.id === r.predefinito ? ' (predefinito)' : ''}</option>`).join(''); $('#kmsg').className = 'ok'; $('#kmsg').textContent = r.dalla_chiave ? 'Chiave valida: ecco i modelli che può usare.' : 'Chiave accettata, ma non ha restituito l\'elenco: mostro i modelli suggeriti.'; }
+      catch (e) { $('#kmsg').textContent = e.message; } };
+    $('#k_sm').onclick = async () => { try { await api('/me/modello-ai', { method: 'PUT', body: { provider: $('#k_p').value, modello: $('#k_m').value } }); vistaSicurezza(); } catch (e) { $('#kmsg').className = 'err'; $('#kmsg').textContent = e.message; } };
+  }
   document.querySelectorAll('.kdel').forEach((a) => { a.onclick = async (e) => { e.preventDefault(); await api('/me/chiavi-ai/' + a.dataset.p, { method: 'DELETE' }); vistaSicurezza(); }; });
   if ($('#ini')) $('#ini').onclick = async () => {
     try {

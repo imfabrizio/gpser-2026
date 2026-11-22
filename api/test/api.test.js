@@ -1359,6 +1359,18 @@ test('AI-1 scheda generata con l\'AI: sempre bozza privata, da pubblicare; chiav
   assert.equal((await chiama('PUT', '/api/me/chiavi-ai', { token: O, body: { provider: 'anthropic', chiave: 'sk-ant-chiave-finta-1234567890' } })).statusCode, 200);
   const st = json(await chiama('GET', '/api/ai/stato', { token: O })); assert.deepEqual(st.personali, ['anthropic']);
   const { rows: [k] } = await pool.query(`select chiave_cifrata from utente_chiave_ai limit 1`); assert.ok(!k.chiave_cifrata.includes('sk-ant'));
+  { // scelta del modello: elenco letto dal servizio con la chiave dell'utente, errori chiari
+    const salv = globalThis.fetch; let risposta = { ok: true, status: 200, json: async () => ({ data: [{ id: 'claude-sonnet-5-5', display_name: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5' }] }) };
+    globalThis.fetch = async () => risposta;
+    try {
+      const l = json(await chiama('GET', '/api/ai/modelli/anthropic', { token: O })); assert.equal(l.dalla_chiave, true); assert.equal(l.modelli.length, 2);
+      assert.equal((await chiama('PUT', '/api/me/modello-ai', { token: O, body: { provider: 'anthropic', modello: 'claude-haiku-5-5' } })).statusCode, 200);
+      assert.equal(json(await chiama('GET', '/api/ai/stato', { token: O })).modelli.anthropic, 'claude-haiku-5-5');
+      assert.equal((await chiama('PUT', '/api/me/modello-ai', { token: O, body: { provider: 'anthropic', modello: 'x y!' } })).statusCode, 400);
+      risposta = { ok: false, status: 401, json: async () => ({ error: { message: 'invalid x-api-key' } }) };
+      const e = await chiama('GET', '/api/ai/modelli/anthropic', { token: O }); assert.equal(e.statusCode, 424); assert.match(json(e).error || json(e).message || e.body, /chiave AI non valida/);
+    } finally { globalThis.fetch = salv; }
+  }
 });
 
 test('ACC-1 il mio account: cambio password con quella attuale, per qualsiasi ruolo', async () => {

@@ -1,8 +1,39 @@
 // Generazione di bozze di schede con un modello AI. Chiave predefinita: GEMINI_API_KEY (impostata su Render, mai nel codice);
 // in alternativa la chiave personale dell'utente (Gemini, Claude o ChatGPT), conservata cifrata.
-const MODELLI = { gemini: process.env.GEMINI_MODEL || 'gemini-3.8-flash', anthropic: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5', openai: process.env.OPENAI_MODEL || 'gpt-4o-mini' };
+const MODELLI = { gemini: process.env.GEMINI_MODEL || 'gemini-3.8-flash', anthropic: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', openai: process.env.OPENAI_MODEL || 'gpt-4o-mini' };
 
 export const PROVIDER = ['gemini', 'anthropic', 'openai'];
+export const MODELLO_OK = /^[A-Za-z0-9][A-Za-z0-9._:\-]{2,79}$/;
+export const modelloPredefinito = (p) => MODELLI[p];
+// elenco di riserva, usato quando la chiave non riesce a leggere l'elenco vero del servizio
+const SUGGERITI = {
+  anthropic: [['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5'], ['claude-fable-5-1', 'Claude Fable 5.1']],
+  gemini: [['gemini-3.8-flash', 'Gemini 3.8 Flash']],
+  openai: [['gpt-4o-mini', 'GPT-4o mini'], ['gpt-4o', 'GPT-4o']],
+};
+const errore = (r, j) => {
+  const msg = String(j?.error?.message || ''), tipo = String(j?.error?.type || '');
+  if (r.status === 401 || r.status === 403 || (r.status === 400 && /API key/i.test(JSON.stringify(j)))) return 'chiave AI non valida o non autorizzata';
+  if (r.status === 404) return 'modello non disponibile con questa chiave: scegline un altro';
+  if (r.status === 400 && /credit|billing|balance/i.test(msg)) return 'credito esaurito sull\'account del servizio AI: ricaricalo dal sito del servizio';
+  if (r.status === 429) return 'limite del servizio AI raggiunto (o credito finito): riprova più tardi';
+  if (r.status === 529 || r.status === 503) return 'il servizio AI è sovraccarico: riprova tra poco';
+  return 'il servizio AI ha risposto con un errore (' + r.status + (msg ? ': ' + msg.slice(0, 160) : tipo ? ': ' + tipo : '') + ')';
+};
+
+// elenco dei modelli che la chiave può davvero usare; se la chiave non è valida l'errore lo dice chiaramente
+export async function elencoModelli(provider, chiave, f = fetch) {
+  let r, estrai;
+  if (provider === 'anthropic') { r = await conRiprova(f, 'https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': chiave, 'anthropic-version': '2023-06-01' } }); estrai = (j) => (j.data || []).map((m) => [m.id, m.display_name || m.id]); }
+  else if (provider === 'gemini') { r = await conRiprova(f, 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', { headers: { 'x-goog-api-key': chiave } }); estrai = (j) => (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => [String(m.name).replace(/^models\//, ''), m.displayName || m.name]); }
+  else if (provider === 'openai') { r = await conRiprova(f, 'https://api.openai.com/v1/models', { headers: { Authorization: 'Bearer ' + chiave } }); estrai = (j) => (j.data || []).map((m) => m.id).filter((id) => /^(gpt|o\d)/.test(id) && !/audio|realtime|image|tts|transcribe|embedding|search/.test(id)).sort().map((id) => [id, id]); }
+  else throw new Error('provider non supportato');
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(errore(r, j));
+  const l = estrai(j).filter(([id]) => MODELLO_OK.test(id)).map(([id, nome]) => ({ id, nome }));
+  return { dalla_chiave: l.length > 0, modelli: l.length ? l : SUGGERITI[provider].map(([id, nome]) => ({ id, nome })) };
+}
+
 
 export function promptScheda({ argomento, indicazioni, nVoci }) {
   return `Sei un istruttore della Croce Rossa Italiana che prepara schede di valutazione per prove pratiche di primo soccorso.
@@ -38,8 +69,8 @@ async function conRiprova(f, url, opt) {
   const e = new Error(`il servizio AI non risponde${causa ? ` (${causa === 'TimeoutError' ? 'tempo scaduto' : causa})` : ''}: riprova tra poco`); e.status = 502; throw e;
 }
 
-export async function chiama(provider, chiave, prompt, f = fetch) {
-  const modello = MODELLI[provider];
+export async function chiama(provider, chiave, prompt, f = fetch, modelloScelto = null) {
+  const modello = modelloScelto && MODELLO_OK.test(modelloScelto) ? modelloScelto : MODELLI[provider];
   let r, estrai;
   if (provider === 'gemini') {
     r = await conRiprova(f, `https://generativelanguage.googleapis.com/v1beta/models/${modello}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chiave },
@@ -55,6 +86,6 @@ export async function chiama(provider, chiave, prompt, f = fetch) {
     estrai = (j) => j.choices?.[0]?.message?.content || '';
   } else throw new Error('provider non supportato');
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 || r.status === 400 && /API key/i.test(JSON.stringify(j)) ? 'chiave AI non valida o non autorizzata' : r.status === 429 ? 'limite gratuito del servizio AI raggiunto: riprova più tardi' : 'il servizio AI ha risposto con un errore (' + r.status + (j.error?.message ? ': ' + String(j.error.message).slice(0, 160) : '') + ')');
+  if (!r.ok) throw new Error(errore(r, j));
   return estrai(j);
 }
